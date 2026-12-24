@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-Parses a J.P. Morgan SmartData "Account Statement (Version 2)" XLSX export.
+Parses a J.P. Morgan SmartData "Account Statement (Version 2)" export, either
+.xlsx or .xls. The .xls export is not a real Excel file: it is a MIME archive
+with one HTML table per sheet, holding the same sheets, rows and columns.
 
 Layout, verified against a real statement:
 
@@ -27,11 +29,13 @@ Traps this module exists to absorb:
 """
 
 import argparse
+import email
 import json
 import re
 import sys
 import warnings
 from decimal import ROUND_HALF_UP, Decimal
+from html.parser import HTMLParser
 from pathlib import Path
 
 import openpyxl
@@ -53,10 +57,15 @@ def _clean(value):
 
 
 def _number(value):
-    """Parse a whitespace-padded, comma-separated numeric cell."""
+    """Parse a whitespace-padded, comma-separated numeric cell.
+
+    Refunds are written in parentheses, e.g. "(30.00)", and come back negative.
+    """
     text = _clean(value).replace(",", "")
     if not text:
         return Decimal("0")
+    if text.startswith("(") and text.endswith(")"):
+        return -Decimal(text[1:-1])
     return Decimal(text)
 
 
@@ -103,8 +112,77 @@ def parse_transactions(ws):
     return transactions
 
 
+class _TableRows(HTMLParser):
+    """Collect table rows as lists of cell text, padding out colspans."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self._cell = None
+        self._span = 1
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th"):
+            self._cell = []
+            self._span = int(dict(attrs).get("colspan") or 1)
+        elif tag == "br" and self._cell is not None:
+            self._cell.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._cell is not None and self.rows:
+            self.rows[-1] += ["".join(self._cell)] + [None] * (self._span - 1)
+            self._cell = None
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def _load_mime_workbook(raw):
+    """Rebuild a workbook from SmartData's MIME/HTML ".xls" export.
+
+    The first HTML part names each sheet and the part that holds it.
+    """
+    parts = {}
+    index = None
+    for part in email.message_from_bytes(raw).walk():
+        if part.get_content_type() != "text/html":
+            continue
+        html = part.get_payload(decode=True).decode(
+            part.get_content_charset() or "utf-8", errors="replace")
+        if index is None:
+            index = html
+        name = (part.get("Content-Location") or "").replace("\\", "/")
+        parts[name.rsplit("/", 1)[-1].lower()] = html
+
+    sheets = re.findall(
+        r"<x:Name>([^<]+)</x:Name>\s*<x:WorksheetSource\s+HRef=\"([^\"]+)\"",
+        index or "", flags=re.IGNORECASE)
+    if not sheets:
+        raise ValueError("not a SmartData report: no worksheets found")
+
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for name, href in sheets:
+        ws = wb.create_sheet(name.strip())
+        table = _TableRows()
+        table.feed(parts[href.rsplit("/", 1)[-1].lower()])
+        for row in table.rows:
+            ws.append(row or [None])
+    return wb
+
+
 def load_workbook(path):
-    """Open a report, silencing openpyxl's missing-default-style warning."""
+    """Open a report, whatever its real format.
+
+    The content decides, not the extension. Silences openpyxl's
+    missing-default-style warning.
+    """
+    raw = Path(path).read_bytes()
+    if not raw.startswith(b"PK"):
+        return _load_mime_workbook(raw)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return openpyxl.load_workbook(path, data_only=True)
@@ -245,9 +323,9 @@ def parse_report(path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Parse a SmartData Account Statement XLSX and pair "
+        description="Parse a SmartData Account Statement and pair "
                     "international transaction fees with their purchases.")
-    parser.add_argument("report", type=Path, help="path to a YYYY_MM.xlsx report")
+    parser.add_argument("report", type=Path, help="path to a YYYY_MM.xlsx or .xls report")
     parser.add_argument("--json", action="store_true",
                         help="emit JSON instead of a human-readable summary")
     args = parser.parse_args()

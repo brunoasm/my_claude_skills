@@ -8,6 +8,7 @@ Fixtures are synthetic: a report built by the parser's own test helpers and a
 CSV written inline. No real financial data or cardholder PII.
 """
 
+import json
 import sys
 import tempfile
 from datetime import date
@@ -230,6 +231,18 @@ def test_unrecorded_fee_is_missing_not_matched_to_an_unrelated_fee_row():
             == [Decimal("0.30")]
         assert result["missing_from_sheet"][0]["is_fee"] is True
         assert result["possible_amount_mismatch"] == []
+
+
+def test_connector_json_loads_like_the_csv():
+    row = ["Lunch", "Example", "$12.50", "2-Feb-2026", "p-card", "F", "6435", "26001"]
+    with tempfile.TemporaryDirectory() as tmp:
+        as_csv = write_csv(Path(tmp) / "e.csv", [",".join(row) + ",,"])
+        as_json = Path(tmp) / "e.txt"
+        header = [name.strip('"') for name in CSV_HEADER.split(",")]
+        as_json.write_text(json.dumps({"range": "x", "values": [header, row, []]}),
+                           encoding="utf-8")
+        assert load_expenses(as_json) == load_expenses(as_csv)
+        assert load_expenses(as_json)[0]["cost"] == Decimal("12.50")
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

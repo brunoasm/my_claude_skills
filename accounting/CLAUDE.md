@@ -4,23 +4,22 @@
 Manages procurement card expense tracking for a Field Museum researcher. Processes receipts, tracks expenses in Google Sheets, reconciles records, and generates entertainment supplement tables.
 
 ## Tools & Constraints
-- **Read Google Sheets**: Use `WebFetch` with CSV export URL: `https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet={TAB_NAME}`
-- **Write Google Sheets**: Not available (no API/MCP). Format expense rows as tab-separated text for user to paste.
+- **Read Google Sheets**: Google Sheets connector when the session has one; otherwise `WebFetch` on the CSV export: `https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet={TAB_NAME}`
+- **Write Google Sheets**: connector when available, after the user confirms the rows; otherwise pipe-separated text for the user to paste.
 - **Read receipts**: Use the `Read` tool on PDF/image files.
 - **Rename files**: Use `Bash` with `mv` command.
 
 ## Working Folder
-The skill runs **from** the accounts and receipts folder — that is all it needs
-to know. `{working_folder}` means the current directory, and every path below is
-relative to it. The folder's absolute location is deliberately not recorded in
-this repo; do not add it back, and do not search the filesystem for it. If the
-current directory does not look like the working folder, SKILL.md's Session
-Start asks the user to restart from the right one.
+`{working_folder}` is the accounts and receipts folder, and every path below is
+relative to it. SKILL.md's Session Start says how to find it on the user's
+computer, in a linked cloud chat, or with attachments only. The folder's absolute
+location is deliberately not recorded in this repo; do not add it back, and do
+not search the filesystem for it.
 
 Structure per year:
 - `{year}/receipts/` — numbered receipt files
 - `{year}/supplements/` — monthly entertainment supplement PDFs
-- `{year}/reports/` — SmartData exports (`YYYY_MM.xlsx` preferred; statement and
+- `{year}/reports/` — SmartData exports (`YYYY_MM.xlsx` or `.xls`; statement and
   expense-inbox PDFs also appear). Parse with `scripts/parse_smartdata.py`; see
   `references/smartdata_reports.md`.
 

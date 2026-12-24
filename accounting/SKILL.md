@@ -20,16 +20,22 @@ Keywords: receipt, expense, accounting, budget, fund, supplement, p-card, procur
 - `references/gl_codes.md` — GL code reference table with entertainment flags
 - `references/supplement_guide.md` — Supplement form layout and filing rules
 - `references/smartdata_reports.md` — SmartData report formats, parsing, the 1% international fee, and pairing rules
-- `scripts/parse_smartdata.py` — parses a SmartData Account Statement XLSX and pairs international fees
+- `scripts/parse_smartdata.py` — parses a SmartData Account Statement (`.xlsx` or `.xls`) and pairs international fees
 - `scripts/check_missing_receipts.py` — flags posted charges missing from the expenses sheet
 
 ## Session Start
 
-**Run this skill from the accounts and receipts working folder.** Every path below is relative to it, and `{working_folder}` means that directory — the current one. The folder's location is deliberately not recorded in this repo.
+Every path below is relative to the accounts and receipts **working folder**, `{working_folder}`. Its location is deliberately not recorded in this skill. Find it according to where the session runs:
 
-**One exception:** `scripts/` and `references/` name this skill's own files and resolve against the **skill's** directory — the one holding this `SKILL.md` — not the working folder. `{skill_dir}` below means that directory; substitute it when running a command, since the current directory is the working folder and `python3 scripts/…` would not be found there. Every other path in this file, `{year}/…` included, is relative to the working folder.
+- **On the user's computer**: it is the current directory.
+- **In a cloud chat linked to the user's computer** (the `mcp__remote-devices__` tools are present): it is the connected folder that holds `spreadsheet_links.yaml`. If none does, ask the user where the folder is and request access to it. Work on its files with `device_bash`. The skill's scripts are in the cloud workspace, not on the computer, so copy the reports there with `device_stage_files` and run the scripts on the copies.
+- **In a chat with no link to the computer**: ask the user to attach the receipts and the statement report. Return renamed files to them, and say that the folder itself was not checked.
 
-If the current directory holds neither `spreadsheet_links.yaml` nor a `{year}/` directory, this is the wrong folder: say so and ask the user to restart the session from the right one. Do not go searching the filesystem for it.
+If the folder found holds neither `spreadsheet_links.yaml` nor a `{year}/` directory, it is the wrong one: say so and ask. Do not search the whole filesystem for it.
+
+`scripts/` and `references/` are the exception: they are this skill's own files, under `{skill_dir}`, the directory holding this `SKILL.md`. Substitute the real path when running a command.
+
+If the folder has a `reconciliation_notes.md`, read its latest entries: they record past decisions, open items and vendor names as they appear on the statement. Add this session's decisions there at the end.
 
 1. **Detect year**: Determine the current year from today's date. Confirm with the user: "Working on **{year}** expenses — correct?"
 
@@ -43,48 +49,43 @@ If the current directory holds neither `spreadsheet_links.yaml` nor a `{year}/` 
      url: "{full_url}"
    ```
 
-3. **Read current expenses**: Detect the environment by testing whether this is a local Mac session — `command -v open` succeeds and the `{year}/receipts/` directory is present. Then:
+3. **Read current expenses** from the `expenses` tab, using the first of these that works:
 
-   - **On cowork (local Mac)**:
-     Open the spreadsheet in Chrome so the user can interact with it:
-     ```bash
-     open -a "Google Chrome" "{full_url}"
-     ```
-     Also fetch the expenses tab via WebFetch CSV export:
-     ```
-     https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=expenses
-     ```
-     If the WebFetch CSV export fails or returns an auth/login page, note this and ask the user to manually export the sheet as CSV and provide the file path.
+   1. **A Google Sheets connector**, if the session has one. It works on private sheets.
+   2. **The CSV export**, through WebFetch. It works only if the sheet is readable by link:
+      ```
+      https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=expenses
+      ```
+   3. **The user**: ask for the tab as a downloaded CSV file.
 
-   - **Not on cowork (cloud/remote — no local receipts tree)**:
-     Fetch directly via WebFetch CSV export:
-     ```
-     https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=expenses
-     ```
-     If this fails, ask the user to paste the spreadsheet data or provide a downloaded CSV file.
+   When running on the user's own Mac, also open the sheet for them: `open -a "Google Chrome" "{full_url}"`.
 
    Parse the expenses data to understand existing records and the receipt numbers already used. **Analyze patterns** in existing records to learn Fund and GL code assignment conventions — e.g., which vendors consistently map to which funds and GL codes. Use these precedents when proposing values for new receipts rather than defaulting to a single fund.
 
-   **Expenses CSV file for `check_missing_receipts.py`** (the *expenses-CSV
-   recipe*, referred to by that name from step 8 and Phase 3). That script needs the
-   sheet as a *file* on disk; WebFetch yields content in context, not a file. So
-   download it with `curl` to a temporary path **outside this repo and outside
-   the working folder**, use it, and delete it in the same command:
+   **Expenses file for `check_missing_receipts.py`** (the *expenses-file recipe*,
+   referred to by that name from step 8 and Phase 3). That script needs the tab as
+   a *file*, `{expenses_file}`, with the header row included:
+
+   - **Connector**: read the whole tab from row 1 with the option that saves the
+     result to a file, and pass that file. The script reads the connector's JSON
+     (`{"range": ..., "values": [...]}`) as it is.
+   - **CSV export**, for a sheet readable by link:
+     ```bash
+     curl -sL -o /tmp/expenses_check.csv \
+       "https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=expenses"
+     ```
+     If it returns an HTML login page, or the network refuses it, use another
+     route or say so and skip the check.
+
+   Then run the check and delete the file, even if the check failed. Expense data
+   must not stay outside the working folder, least of all in the skill's own
+   directory:
 
    ```bash
-   curl -sL -o /tmp/expenses_check.csv \
-     "https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=expenses" \
-     && python3 {skill_dir}/scripts/check_missing_receipts.py "{year}/reports/{file}" \
-          --expenses /tmp/expenses_check.csv --json
-   rm -f /tmp/expenses_check.csv
+   python3 {skill_dir}/scripts/check_missing_receipts.py "{year}/reports/{file}" \
+        --expenses {expenses_file} --json
+   rm -f {expenses_file}
    ```
-
-   `{SPREADSHEET_ID}` comes from `spreadsheet_links.yaml` at run time and is
-   never written into this file. Keep the `rm -f` in the same invocation and
-   unconditional, so a failed check still deletes the file — expense data must
-   not linger anywhere outside the working folder, least of all in this repo. If
-   `curl` returns an HTML login page instead of CSV, the sheet is not readable by
-   link: say so and skip the check rather than running it on a bad file.
 
 4. **Read past supplements**: List and read existing supplement PDFs in `{working_folder}/{year}/supplements/` to learn default patterns for entertainment supplement fields (Persons Involved, Business Purpose). For example, grocery store purchases may consistently use a standard lab group description while restaurant meals may list named attendees. Use these patterns as defaults when proposing supplement data for new entertainment expenses.
 
@@ -98,7 +99,7 @@ If the current directory holds neither `spreadsheet_links.yaml` nor a `{year}/` 
    - **Non-receipt**: forms, summaries, statements — flag for user, skip processing
    - **Unreadable**: image too low-resolution or corrupted — flag and ask user for details
 
-7. **Load SmartData reports**: List `{year}/reports/`. For each `YYYY_MM.xlsx`, run:
+7. **Load SmartData reports**: List `{year}/reports/`. For each `YYYY_MM.xlsx` or `YYYY_MM.xls` (if a month has both, use one), run:
    ```bash
    python3 {skill_dir}/scripts/parse_smartdata.py "{year}/reports/{file}" --json
    ```
@@ -127,8 +128,8 @@ If the current directory holds neither `spreadsheet_links.yaml` nor a `{year}/` 
 
    `Posted charges not yet recorded` is the size of `missing_from_sheet` — the
    actionable bucket only, not the other three. Populate it by running
-   `check_missing_receipts.py` for each loaded report, using the expenses-CSV
-   recipe in step 3 to get the file. If the CSV could not be fetched, print
+   `check_missing_receipts.py` for each loaded report, using the expenses-file
+   recipe in step 3. If the sheet could not be fetched, print
    `unknown` rather than `0` — an unfetched sheet is not an empty one.
 
 9. Ask the user what they'd like to do: process new receipts, reconcile, check budgets, generate a supplement, or code charges in SmartData.
@@ -231,7 +232,7 @@ obvious.
 
 **When a report is needed but missing**: if the receipt's period has no report at
 all, ask the user to export that statement month from SmartData into
-`{year}/reports/` as `YYYY_MM.xlsx`. Offer to continue meanwhile with a computed
+`{year}/reports/` as `YYYY_MM.xlsx` or `YYYY_MM.xls`. Offer to continue meanwhile with a computed
 1% estimate and a flagged payment method — a missing report must never block the
 work. If a report covers the period but the charge is absent, it simply has not
 posted; do not ask for another report.
@@ -309,14 +310,16 @@ After all receipts are processed:
    Expense|Vendor|Cost|date|method|Fund|GL code|receipt_number|notes|request reimbursement
    ```
 
-2. Print the pipe-separated rows directly (do NOT write to a file). Instruct the user:
+2. **If a Google Sheets connector is available**, write the rows with it, once the user has confirmed them: find the last used row, write to the empty rows below it, never over existing ones, then read the range back and check the row count and the total. Skip step 3.
+
+3. **Otherwise**, print the pipe-separated rows directly (do NOT write to a file). Instruct the user:
    - Click on the first empty cell in column A
    - Paste the text
    - Click the small paste icon that appears at the bottom-left
    - Select **Split text to columns**
    - Choose **Custom** separator and type `|`
 
-3. Remind the user to sort the sheet by date after pasting if desired.
+4. Remind the user to sort the sheet by date after pasting if desired.
 
 ## Phase 3: Reconciliation
 
@@ -340,14 +343,14 @@ Compare receipts folder against spreadsheet records:
    row's parent cost to within a cent is the confirming figure. If none matches,
    leave the estimate caveat in place and say so — never drop it on the strength
    of a fee you could not identify.
-5. **Check for unrecorded charges**: for each `YYYY_MM.xlsx` in `{year}/reports/`,
-   get the expenses CSV with the expenses-CSV recipe in Session Start step 3, then
+5. **Check for unrecorded charges**: for each `YYYY_MM.xlsx` or `.xls` in `{year}/reports/`,
+   get the expenses file with the expenses-file recipe in Session Start step 3, then
    run:
    ```bash
    python3 {skill_dir}/scripts/check_missing_receipts.py "{year}/reports/{file}" \
-       --expenses /tmp/expenses_check.csv --json
+       --expenses {expenses_file} --json
    ```
-   Delete the CSV afterwards, per that recipe. This script always exits 0 — read
+   Delete the file afterwards, per that recipe. This script always exits 0 — read
    the buckets, not the exit code.
 
    Report each bucket separately — `missing_from_sheet` is the actionable list;

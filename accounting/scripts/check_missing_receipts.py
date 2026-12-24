@@ -31,6 +31,9 @@ Known limits, which belong in any report of these results:
 
 Usage:
     python3 check_missing_receipts.py REPORT.xlsx --expenses expenses.csv [--json]
+
+REPORT may also be the .xls export. --expenses may also be the JSON that the
+Google Sheets connector returns: {"range": ..., "values": [[header], [row], ...]}.
 """
 
 import argparse
@@ -101,23 +104,38 @@ def tokens(name):
             if len(w) >= 4 and not w.isdigit() and w not in GENERIC_TOKENS}
 
 
+def _raw_rows(path):
+    """Yield one dict per sheet row, from a CSV export or the connector's JSON.
+
+    The connector drops trailing empty cells, so short rows are normal.
+    """
+    text = Path(path).read_text(encoding="utf-8-sig")
+    if text.lstrip().startswith("{"):
+        values = json.loads(text)["values"]
+        header = [str(name).strip() for name in values[0]]
+        return [dict(zip(header, (str(cell) for cell in row))) for row in values[1:]]
+    return list(csv.DictReader(text.splitlines(keepends=True)))
+
+
 def load_expenses(path):
-    """Read the expenses CSV export into comparable rows."""
+    """Read the exported expenses tab into comparable rows."""
+    raw_rows = _raw_rows(path)
+    if raw_rows and not {"Cost", "date"} <= set().union(*raw_rows):
+        raise ValueError("expenses file has no Cost and date columns")
     rows = []
-    with open(path, newline="", encoding="utf-8-sig") as handle:
-        for raw in csv.DictReader(handle):
-            cost = parse_money(raw.get("Cost"))
-            when = parse_sheet_date(raw.get("date"))
-            if cost is None and when is None:
-                continue
-            rows.append({
-                "expense": (raw.get("Expense") or "").strip(),
-                "vendor": (raw.get("Vendor") or "").strip(),
-                "cost": cost,
-                "date": when,
-                "method": (raw.get("method") or "").strip(),
-                "receipt_number": (raw.get("receipt_number") or "").strip(),
-            })
+    for raw in raw_rows:
+        cost = parse_money(raw.get("Cost"))
+        when = parse_sheet_date(raw.get("date"))
+        if cost is None and when is None:
+            continue
+        rows.append({
+            "expense": (raw.get("Expense") or "").strip(),
+            "vendor": (raw.get("Vendor") or "").strip(),
+            "cost": cost,
+            "date": when,
+            "method": (raw.get("method") or "").strip(),
+            "receipt_number": (raw.get("receipt_number") or "").strip(),
+        })
     return rows
 
 
@@ -203,7 +221,7 @@ def check(report, expenses, window_days=DEFAULT_WINDOW_DAYS):
 def main():
     parser = argparse.ArgumentParser(
         description="Flag posted p-card charges missing from the expenses sheet.")
-    parser.add_argument("report", type=Path, help="path to a YYYY_MM.xlsx report")
+    parser.add_argument("report", type=Path, help="path to a YYYY_MM.xlsx or .xls report")
     parser.add_argument("--expenses", type=Path, required=True,
                         help="expenses tab exported as CSV")
     parser.add_argument("--window-days", type=int, default=DEFAULT_WINDOW_DAYS,

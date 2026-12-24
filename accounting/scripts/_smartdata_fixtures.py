@@ -11,6 +11,8 @@ This lives in its own module rather than in a test file so that no test file
 has to import another test file.
 """
 
+from html import escape
+
 import openpyxl
 
 DETAIL_HEADER = [
@@ -85,4 +87,28 @@ def build_workbook(path, txn_rows=None, summary_row=None):
     s.append(["Report Totals"] + list(summary_row))
 
     wb.save(path)
+    return path
+
+
+def build_mime_report(path, **kwargs):
+    """Write the same synthetic report in SmartData's MIME/HTML ".xls" form."""
+    wb = openpyxl.load_workbook(build_workbook(path.with_suffix(".tmp.xlsx"), **kwargs))
+    entries, parts = "", ""
+    for number, ws in enumerate(wb, start=1):
+        rows = "".join(
+            "<tr>" + "".join(
+                f"<td>{escape(str(cell or '')).replace(chr(10), '<br/>')}</td>"
+                for cell in row) + "</tr>"
+            for row in ws.iter_rows(values_only=True))
+        entries += (f"<x:ExcelWorksheet><x:Name>{ws.title}</x:Name>"
+                    f'<x:WorksheetSource HRef="./S{number}.xht"/></x:ExcelWorksheet>')
+        parts += (f"--B\nContent-Location: file:///C:/S{number}.xht\n"
+                  "Content-Transfer-Encoding: 8bit\n"
+                  'Content-Type: text/html; charset="utf-8"\n\n'
+                  f"<html><table>{rows}</table></html>\n")
+    path.write_text(
+        'MIME-Version: 1.0\nContent-Type: multipart/related; boundary="B"\n\n'
+        "--B\nContent-Location: file:///C:/HOLD.XHT\n"
+        'Content-Type: text/html; charset="utf-8"\n\n'
+        f"<html><xml>{entries}</xml></html>\n{parts}--B--\n", encoding="utf-8")
     return path

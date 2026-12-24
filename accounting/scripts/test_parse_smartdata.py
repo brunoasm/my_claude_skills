@@ -19,7 +19,7 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _smartdata_fixtures import build_workbook, pad, txn  # noqa: E402
+from _smartdata_fixtures import build_mime_report, build_workbook, pad, txn  # noqa: E402
 from parse_smartdata import (  # noqa: E402
     _clean,
     _number,
@@ -49,6 +49,10 @@ def test_number_strips_padding_and_separators():
     assert _number(pad("31.99")) == Decimal("31.99")
     assert _number("1,234.56") == Decimal("1234.56")
     assert _number(" ") == Decimal("0")
+
+
+def test_number_reads_parentheses_as_a_refund():
+    assert _number(pad("(1,200.50)")) == Decimal("-1200.50")
 
 
 def test_header_row_found_below_metadata():
@@ -218,6 +222,14 @@ def test_summary_with_unexpected_header_falls_back_instead_of_raising():
         assert validation["ok"] is False
         assert [c["name"] for c in validation["checks"]] == ["summary_present"]
         assert validation["checks"][0]["ok"] is False
+
+
+def test_mime_xls_export_parses_like_the_xlsx():
+    with tempfile.TemporaryDirectory() as tmp:
+        xlsx = parse_report(build_workbook(Path(tmp) / "a.xlsx"))
+        xls = parse_report(build_mime_report(Path(tmp) / "b.xls"))
+        assert xls == xlsx
+        assert xls["validation"]["ok"] is True
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

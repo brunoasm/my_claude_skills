@@ -9,13 +9,17 @@ international transaction fees.
 
 | Source | Filename | Gives | Use |
 |---|---|---|---|
-| Account Statement, XLSX | `YYYY_MM.xlsx` | posting + transaction date, description, location, **country**, original amount + currency, conversion rate, USD amount, and a summary block of counts and totals | **Primary.** Parse with `scripts/parse_smartdata.py`. |
+| Account Statement, XLSX or XLS | `YYYY_MM.xlsx`, `YYYY_MM.xls` | posting + transaction date, description, location, **country**, original amount + currency, conversion rate, USD amount, and a summary block of counts and totals | **Primary.** Parse with `scripts/parse_smartdata.py`. |
 | Account Statement, PDF | e.g. `Account Statement (Version 2).pdf` | the same fields | Fallback. Read with `pdftotext -layout`; column alignment shifts between pages and long country names wrap, so treat results with suspicion. |
 | Expense Inbox print, PDF | e.g. `Expense Management.pdf` | description, posting date, USD amount, **status** (Open/Rejected) | Supplement. No country, currency, or rate, but it reaches past the statement close date and is the only source of status. |
 
 A statement covers a fixed posting-date window, printed in its header and
 reported by the parser as `period`. Charges made after the close date are not in
-it. The `YYYY_MM.xlsx` filename names the statement month.
+it. The filename names the statement month.
+
+The `.xls` export is not a real Excel file but a MIME archive of HTML tables, so
+Excel libraries refuse it. `parse_smartdata.py` reads it directly; do not convert
+it first.
 
 ## Parsing
 
@@ -121,12 +125,11 @@ written to exclude those fields from its output; keep it that way.
 ## Missing-charge check
 
     python3 {skill_dir}/scripts/check_missing_receipts.py "{year}/reports/YYYY_MM.xlsx" \
-        --expenses /tmp/expenses_check.csv --json
+        --expenses {expenses_file} --json
 
-The `--expenses` argument is a **file**, which WebFetch cannot produce. SKILL.md
-Session Start step 3 gives the recipe: `curl` the sheet's CSV export to a
-temporary path outside this repo and outside the working folder, run the check,
-then delete it.
+The `--expenses` argument is a **file**: the sheet's CSV export, or the JSON that
+the Google Sheets connector saves. SKILL.md Session Start step 3 gives the
+recipe. Delete the file after the check.
 
 A charge claims a sheet row when the amounts are equal and the sheet date is
 within `--window-days` (default 5) of the charge's transaction date. Posting lags
