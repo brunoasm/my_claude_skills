@@ -1,6 +1,6 @@
 ---
 name: accounting
-description: "Process receipts, track expenses in Google Sheets, reconcile records, and generate entertainment supplement tables for Field Museum procurement card accounting"
+description: "Process receipts, track expenses in Google Sheets, reconcile records, code p-card charges in SmartData, and generate entertainment supplement tables for Field Museum procurement card accounting"
 ---
 
 # Accounting Skill
@@ -11,8 +11,9 @@ Use this skill when the user wants to:
 - Generate entertainment supplement tables
 - Check budget or fund balances
 - Organize procurement card accounting
+- Code p-card charges and attach receipts in SmartData
 
-Keywords: receipt, expense, accounting, budget, fund, supplement, p-card, procurement, GL code, reconcile
+Keywords: receipt, expense, accounting, budget, fund, supplement, p-card, procurement, GL code, reconcile, SmartData, location code
 
 ## Available Resources
 
@@ -130,7 +131,7 @@ If the current directory holds neither `spreadsheet_links.yaml` nor a `{year}/` 
    recipe in step 3 to get the file. If the CSV could not be fetched, print
    `unknown` rather than `0` — an unfetched sheet is not an empty one.
 
-9. Ask the user what they'd like to do: process new receipts, reconcile, check budgets, or generate a supplement.
+9. Ask the user what they'd like to do: process new receipts, reconcile, check budgets, generate a supplement, or code charges in SmartData.
 
 ## Phase 1: Receipt Processing
 
@@ -145,6 +146,7 @@ From the receipt contents, extract:
 - Total amount (including tax)
 - Description of items purchased
 - Payment method if visible
+- Country of purchase (needed for the Location code in SmartData, Phase 6)
 
 ### Step 1.2 — Propose filename
 Generate the next receipt number continuing from the highest existing number:
@@ -224,7 +226,8 @@ Use the reports loaded during session start (step 7). See
 
 For an international charge, `Cost` on the main row is the **posted USD amount**,
 not the receipt's foreign total, and `notes` carries the original amount,
-currency, and conversion rate.
+currency, and conversion rate, plus the country if the currency does not make it
+obvious.
 
 **When a report is needed but missing**: if the receipt's period has no report at
 all, ask the user to export that statement month from SmartData into
@@ -287,6 +290,7 @@ Store this supplement data for Phase 4.
 Present all proposed data clearly and ask for confirmation before proceeding. Show:
 - Proposed filename
 - All expense record fields
+- Country of purchase, whenever it is not the United States
 - Entertainment supplement fields (if applicable)
 
 Only after user confirms:
@@ -395,6 +399,33 @@ On user request:
 1. Fetch the **funds** tab via CSV export — show available balances per fund.
 2. Fetch the **budget** tab via CSV export — show spending by GL category, flag any over-budget items.
 3. Present a concise summary with the most relevant information.
+
+## Phase 6: SmartData Coding
+
+Code the month's charges in SmartData (https://smartdata.jpmorgan.com/) in the user's Chrome. The user signs in and enters any one-time code themselves.
+
+**Save only. Never click Submit.** The user reviews and submits.
+
+### Step 6.1 — Build the coding table
+Match every open item to a spreadsheet record, then list for each: fund, GL code, **location**, business justification, receipt number. An international transaction fee takes the same fund, GL code and location as the charge it belongs to.
+
+### Step 6.2 — Set the location
+Every item starts as `001*United States`, whatever the merchant. That default is wrong for purchases made abroad, and SmartData gives no warning.
+
+- Use the country where the purchase was made. Brazil is `028`. For another country, type its name in the Location field and pick the match; do not guess a code.
+- Take the country from the statement report's Country when a report covers the charge. Otherwise look at the receipt, the original currency (shown under Financial Information on the item) and the trip dates. Do not rely on the currency alone: a foreign merchant can charge in USD with no international fee.
+- Purchases from US vendors stay `001`, including those for a trip abroad (airline seat, ride to the US airport, meal at the US airport), unless the user or Finance says otherwise.
+- Before saving, show the user the count of items per country and name the exceptions, e.g., "20 Canada, 2 United States: airline seat, airport meal".
+
+### Step 6.3 — Enter and save
+- For several items: tick the rows, click EDIT, fill in the fields, click Apply. Apply saves without submitting.
+- Bulk edit overwrites only the ticked sections. Fund Source, Department, Project and Universal Link share one tick box with Cardholder and open with default values, so check the fund before applying. Location, GL Code, Fund Type and Business Justification each have their own tick box.
+- Keep the business justification under 100 characters. Longer text has failed to save, although the counter shows 225.
+- Attach each receipt to its own row, matching on merchant and amount. The table reloads after every upload, so find the row again each time.
+- If a vendor gave no receipt, attach a signed missing-receipt form. Never sign forms for the user.
+
+### Step 6.4 — Check what was saved
+Reload, open every item and compare **all** saved fields with the coding table: fund, department, project, fund type, **location**, GL code, justification, receipt. Include the fields left at their default, because that is where errors go unnoticed. Then report the totals per location, fund and GL code, and what the user still has to do (signatures, late charges, Submit).
 
 ## Communication Guidelines
 
