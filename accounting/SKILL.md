@@ -423,12 +423,13 @@ Every item starts as `001*United States`, whatever the merchant. That default is
 ### Step 6.3 — Enter and save
 - For several items: tick the rows, click EDIT, fill in the fields, click Apply. Apply saves without submitting.
 - Bulk edit overwrites only the ticked sections. Fund Source, Department, Project and Universal Link share one tick box with Cardholder and open with default values, so check the fund before applying. Location, GL Code, Fund Type and Business Justification each have their own tick box.
-- Keep the business justification under 100 characters. Longer text has failed to save, although the counter shows 225.
+- **Foreign charges: put the original amount and currency in the business justification**, e.g., `Field team dinner, palm project (BRL 84.00)`. The p-card administrator requires the foreign amount in the description, or the USD amount written on the receipt. Take the amount from Financial Information on the item. Each charge has its own amount, so enter these justifications one item at a time and use bulk edit only for the other fields. International fee lines are in USD and do not need it.
+- Keep the business justification under 100 characters, foreign amount included. Longer text has failed to save, although the counter shows 225.
 - Attach each receipt to its own row, matching on merchant and amount. The table reloads after every upload, so find the row again each time.
 - If a vendor gave no receipt, attach a signed missing-receipt form. Never sign forms for the user.
 
 ### Step 6.4 — Check what was saved
-Reload, open every item and compare **all** saved fields with the coding table: fund, department, project, fund type, **location**, GL code, justification, receipt. Include the fields left at their default, because that is where errors go unnoticed. Then report the totals per location, fund and GL code, and what the user still has to do (signatures, late charges, Submit).
+Reload, open every item and compare **all** saved fields with the coding table: fund, department, project, fund type, **location**, GL code, justification (with the foreign amount, for foreign charges), receipt. Include the fields left at their default, because that is where errors go unnoticed. Then report the totals per location, fund and GL code, and what the user still has to do (signatures, late charges, Submit).
 
 ## Communication Guidelines
 
